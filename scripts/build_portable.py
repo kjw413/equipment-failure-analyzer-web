@@ -12,8 +12,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-WEB = Path(__file__).resolve().parents[1]
-ROOT = WEB.parent
+ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = "EFA_Web_Portable"
 IGNORED = shutil.ignore_patterns("__pycache__", "*.pyc", "*.bak")
 
@@ -54,7 +53,7 @@ def bundle_node(node: Path, destination: Path) -> None:
 
 
 def bundle_frontend(destination: Path) -> None:
-    source = WEB / "frontend"
+    source = ROOT / "frontend"
     shutil.copytree(
         source / ".next",
         destination / ".next",
@@ -76,10 +75,10 @@ def main() -> None:
     args = parser.parse_args()
     if sys.platform != "win32" or platform.machine().upper() not in {"AMD64", "X86_64"}:
         raise SystemExit("Windows x64에서 배포 ZIP을 빌드하세요.")
-    if Path(sys.prefix).resolve() != (WEB / ".venv").resolve():
-        raise SystemExit("web-v2/.venv/Scripts/python.exe로 배포 ZIP을 빌드하세요.")
+    if Path(sys.prefix).resolve() != (ROOT / ".venv").resolve():
+        raise SystemExit(".venv/Scripts/python.exe로 배포 ZIP을 빌드하세요.")
     node = args.node or shutil.which("node")
-    if not node or not Path(node).is_file() or not (WEB / "frontend/.next/BUILD_ID").is_file():
+    if not node or not Path(node).is_file() or not (ROOT / "frontend/.next/BUILD_ID").is_file():
         raise SystemExit("Node.js를 준비하고 웹 프런트엔드를 빌드하세요.")
 
     dist = ROOT / "dist"
@@ -87,24 +86,20 @@ def main() -> None:
     archive = dist / f"{BUNDLE}_win64_{datetime.now():%Y%m%d_%H%M%S}.zip"
     with tempfile.TemporaryDirectory(prefix="efa-web-", dir=dist) as staging:
         root = Path(staging) / BUNDLE
-        web = root / WEB.name
-        web.mkdir(parents=True)
-        bundle_node(Path(node), web / "runtime" / "node")
-        for name in ("core", "report", "config"):
+        root.mkdir()
+        bundle_node(Path(node), root / "runtime" / "node")
+        for name in ("backend", "core", "report", "config", "examples", "scripts"):
             shutil.copytree(ROOT / name, root / name, ignore=IGNORED)
-        for name in ("version.py", "THIRD_PARTY_NOTICES.md"):
+        for name in (
+            "run.py",
+            "version.py",
+            "README.md",
+            "THIRD_PARTY_NOTICES.md",
+            "설비 고장 분석기 실행.bat",
+        ):
             shutil.copy2(ROOT / name, root)
-        (root / "examples").mkdir()
-        shutil.copy2(ROOT / "examples/demo_input.xlsx", root / "examples")
-        for name in ("backend", "scripts"):
-            shutil.copytree(WEB / name, web / name, ignore=IGNORED)
-        shutil.copy2(WEB / "run.py", web)
-        bundle_frontend(web / "frontend")
-        bundle_python(web / "runtime" / "python")
-        (root / "설비 고장 분석기 실행.bat").write_text(
-            '@echo off\ncall "%~dp0web-v2\\scripts\\start-web.bat" --select-source %*\n',
-            encoding="ascii",
-        )
+        bundle_frontend(root / "frontend")
+        bundle_python(root / "runtime" / "python")
         (root / "실행 안내.txt").write_text(
             "ZIP 전체를 압축 해제한 뒤 ‘설비 고장 분석기 실행.bat’를 엽니다.\n"
             "Excel 파일을 실행 창에 끌어놓거나 파일 선택 버튼으로 엽니다.\n"

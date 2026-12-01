@@ -113,9 +113,9 @@ def main() -> int:
     bundled_node = WEB / "runtime" / "node" / "node.exe"
     node = str(bundled_node) if bundled_node.is_file() else shutil.which("node")
     if node is None or not next_cli.is_file():
-        parser.error("Node.js를 설치하고 web-v2/frontend에서 npm ci를 실행하세요.")
+        parser.error("Node.js를 설치하고 frontend에서 npm ci를 실행하세요.")
     if not args.dev and not (frontend / ".next" / "BUILD_ID").is_file():
-        parser.error("web-v2/frontend에서 npm run build를 실행하세요.")
+        parser.error("frontend에서 npm run build를 실행하세요.")
 
     api_origin = f"http://{HOST}:{API_PORT}"
     web_origin = f"http://localhost:{args.port}"
@@ -159,7 +159,7 @@ def main() -> int:
                 "--port",
                 str(API_PORT),
             ],
-            cwd=WEB.parent,
+            cwd=WEB,
             env=api_env,
         )
         processes.append(api)

@@ -1,5 +1,7 @@
 /.data/
 /.venv/
+/dist/
+/runtime/
 __pycache__/
 *.py[cod]
 .env

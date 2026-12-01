@@ -23,6 +23,6 @@ exit /b %WEB_EXIT%
 
 :setup
 echo Python is missing or points to another PC.
-echo Extract the portable ZIP or set up Python on this PC using web-v2\README.md.
+echo Extract the portable ZIP or set up Python on this PC using README.md.
 pause
 exit /b 1

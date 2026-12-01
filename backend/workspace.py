@@ -12,11 +12,11 @@ from threading import RLock
 from typing import BinaryIO
 
 import pandas as pd
-from config_store import WebConfigStore
 
 from core.aggregation import grouped
 from core.classification_candidates import parse_candidates
 from core.classification_catalog import equipment_classification_categories
+from core.config import ConfigStore
 from core.corrections import FIELDS, correction_patch, initial_values, validate
 from core.equipment_breakdown import type_breakdown
 from core.equipment_names import (
@@ -131,7 +131,7 @@ def table_payload(frame: pd.DataFrame, total: int | None = None, *, raw=False) -
 
 class Workspace:
     def __init__(self, data_directory: Path):
-        self.store = WebConfigStore(data_directory)
+        self.store = ConfigStore(data_directory)
         self.lock = RLock()
         self.upload: tempfile.TemporaryDirectory | None = None
         self.loaded: LoadedData | None = None

@@ -2,7 +2,8 @@
 
 import { BadgeCheck, ChartSpline, Check, Factory, FileChartColumn, FileSpreadsheet, FolderOpen, GitCompareArrows, History, LoaderCircle, Sheet, SlidersHorizontal, TableProperties, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { BreakdownTables, ChartPanel, ComparisonPanel, Metrics } from "./analytics";
+import { BreakdownTables, ChartPanel, Metrics } from "./analytics";
+import { ComparisonPanel } from "./comparison";
 import { DataGrid, Empty, type Filter } from "./data-grid";
 import { EventDrawer } from "./event-drawer";
 import { api, apiResponse, defaultOptions, display, eventPath, json, type Analysis, type AnalysisOptions, type Mapping, type RecordRow, type Settings, type Source } from "./lib";

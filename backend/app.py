@@ -14,14 +14,13 @@ import pandas as pd
 from fastapi import Depends, FastAPI, File, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from fault_comparison_api import comparison_payload
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
-from workspace import Workspace, records, table_payload
+from workspace import Workspace, table_payload
 
-from core.issue_analysis import issue_summary, select_issues
 from core.models import AnalysisOptions, UserError
 from report.export_bundle import export_bundle
-from report.fault_comparison import comparison_facts, line_catalog
 
 
 @asynccontextmanager
@@ -253,48 +252,10 @@ def edit_event(
         return workspace.edit_event(event_id, source_row, edit.values, edit.confirm)
 
 
-COMPARISON_AXES = ("factory", "team", "line", "family", "module", "symptom")
-
-
-def comparison_summary(selected: pd.DataFrame) -> dict:
-    total = selected["minutes"].sum(min_count=1)
-    fields = ["factory", "team", "line", "module", "symptom"]
-    groups = issue_summary(selected, fields)
-    return {
-        "count": len(selected),
-        "total_minutes": None if pd.isna(total) else float(total),
-        "rows": records(groups.head(100)),
-        "group_count": len(groups),
-    }
-
-
 @app.get("/api/comparison")
 def comparison(workspace: WorkspaceDep, request: Request) -> dict:
     with workspace.lock:
-        facts = comparison_facts(workspace.require_result())
-        catalog = line_catalog(facts)
-        choices = dict(zip(zip(catalog.factory, catalog.team, catalog.asset), catalog.choice))
-        facts["line"] = [
-            choices[identity] for identity in zip(facts.factory, facts.team, facts.asset)
-        ]
-        baseline, candidate = [
-            select_issues(
-                facts,
-                **{
-                    axis: request.query_params.get(prefix + axis) or None
-                    for axis in COMPARISON_AXES
-                },
-            )
-            for prefix in ("base_", "compare_")
-        ]
-        eligible = candidate.loc[~candidate["record_id"].isin(baseline["record_id"])]
-        return {
-            "choices": {
-                axis: sorted(facts[axis].dropna().unique().tolist()) for axis in COMPARISON_AXES
-            },
-            "base": comparison_summary(baseline),
-            "comparison": comparison_summary(eligible),
-        }
+        return comparison_payload(workspace.require_result(), request.query_params)
 
 
 EXCEL_MEDIA_TYPES = {

@@ -46,20 +46,28 @@ export type EventDetail = {
   overrides: Record<string, Scalar> | null;
   candidates?: RecordRow[];
 };
-export const comparisonFields = {
-  factory: "공장",
-  team: "팀",
-  line: "라인",
-  family: "설비",
-  module: "상세설비",
-  symptom: "고장유형",
+export type ComparisonControl = "organization" | "asset" | "baseline_module" | "compare_organization" | "compare_asset" | "compare_module";
+export type ComparisonRow = {
+  label: string;
+  role: "base" | "comparison";
+  factory: string;
+  team: string;
+  line: string;
+  family: string;
+  module: string;
+  count: number;
+  total_minutes: number | null;
+  mean_minutes: number | null;
+  count_delta: number | null;
+  minutes_delta: number | null;
+  review_count: number;
+  valid_count: number;
 };
-export type ComparisonField = keyof typeof comparisonFields;
-export type ComparisonGroup = { count: number; total_minutes: number | null; group_count: number; rows: RecordRow[] };
 export type Comparison = {
-  choices: Record<ComparisonField, string[]>;
-  base: ComparisonGroup;
-  comparison: ComparisonGroup;
+  level: "department" | "line" | "module";
+  selections: Record<ComparisonControl, string>;
+  choices: Record<ComparisonControl, string[]>;
+  rows: ComparisonRow[];
 };
 export type Settings = {
   report: Record<string, Scalar>;

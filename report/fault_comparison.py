@@ -127,6 +127,14 @@ def line_catalog(facts):
     return catalog
 
 
+def comparison_line_families(facts):
+    return (
+        facts.groupby(["factory", "team", "asset"], sort=False)
+        .family.agg(lambda items: ", ".join(sorted(set(items))))
+        .to_dict()
+    )
+
+
 def install_fault_comparison(b):
     book, ws = b.wb, b.wb[SHEET]
     facts = comparison_facts(b.r)
@@ -164,11 +172,7 @@ def install_fault_comparison(b):
         org.append([organization_label(factory, team), factory, team])
     first_org = organization_label(*orgs[0]) if orgs else ALL
     first_factory, first_team = orgs[0] if orgs else ("", "")
-    families = (
-        facts.groupby(["factory", "team", "asset"], sort=False)
-        .family.agg(lambda items: ", ".join(sorted(set(items))))
-        .to_dict()
-    )
+    families = comparison_line_families(facts)
     units = new("_fault_units", ["라인 선택", "공장", "팀", "설비군", "라인"])
     for factory, team, asset, choice in catalog.itertuples(index=False, name=None):
         units.append([choice, factory, team, families[(factory, team, asset)], asset])

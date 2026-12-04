@@ -13,7 +13,6 @@ from typing import BinaryIO
 
 import pandas as pd
 
-from core.aggregation import grouped
 from core.classification_candidates import parse_candidates
 from core.classification_catalog import equipment_classification_categories
 from core.config import ConfigStore
@@ -316,8 +315,6 @@ class Workspace:
                 self.result = None
 
         result = run_analysis(loaded, self.store.load(), options)
-        result.tables["factory"] = grouped(result.selected, ["factory"])
-        result.tables["team"] = grouped(result.selected, ["factory", "team"])
         self.result = result
         self.current_ids = set(result.all_records["event_id"])
         self._equipment_types = None
@@ -339,9 +336,12 @@ class Workspace:
             return frame.loc[:, leading + [column for column in frame if column not in leading]]
         if key == "equipment_types":
             if self._equipment_types is None:
+                records = result.selected.loc[
+                    result.selected["equipment"].isin(result.tables["equipment"]["equipment"])
+                ]
                 frames = [
                     type_breakdown(group, equipment).assign(equipment=equipment)
-                    for equipment, group in result.selected.groupby("equipment", sort=False)
+                    for equipment, group in records.groupby("equipment", sort=False)
                 ]
                 self._equipment_types = (
                     pd.concat(frames, ignore_index=True)

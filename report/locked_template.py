@@ -650,6 +650,13 @@ def _replace_node(raw, tag, node):
             if "mergeCells" in raw
             else re.sub(r"(<(?:\w+:)?pageMargins\b)", lambda m: replacement + m[0], raw, count=1)
         )
+    if tag == "conditionalFormatting" and node is not None:
+        return re.sub(
+            r"(<(?:\w+:)?(?:dataValidations|printOptions|pageMargins)\b)",
+            lambda m: replacement + m[0],
+            raw,
+            count=1,
+        )
     return raw
 
 
@@ -680,6 +687,10 @@ def restore_template_charts(path, builder):
                 "headerFooter",
             ):
                 original_raw = _replace_node(original_raw, tag, generated.find("s:" + tag, NS))
+            if name == "04.고장비교":
+                original_raw = _replace_node(
+                    original_raw, "conditionalFormatting", generated.find("s:conditionalFormatting", NS)
+                )
             src_rels, dst_rels = _relationships(design, src), _relationships(output, dst)
             sd = original.find("s:drawing", NS)
             dd = generated.find("s:drawing", NS)

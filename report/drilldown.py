@@ -128,14 +128,8 @@ def install_controls(builder):
             committed = sheet[address].value
             controls.append([sheet.title, field, address, position + 1, column, committed or ALL])
             key_index = FACT_COLUMNS.index(field) + 1
-            values = [
-                ALL,
-                *sorted(
-                    {str(facts.cell(row, key_index).value) for row in range(2, facts.max_row + 1)}
-                ),
-            ]
-            # _issue_lists keeps the canonical FIELDS column order on every sheet.
             source_col = get_column_letter(position + 1)
+            values = [cell.value for cell in book["_issue_lists"][source_col] if cell.value is not None]
             count = len(values)
             source_range = f"'_issue_lists'!${source_col}$1:${source_col}${count}"
             conditions = []

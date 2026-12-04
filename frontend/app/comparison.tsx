@@ -37,6 +37,7 @@ type Exclusions = Partial<Record<Column, Set<Cell>>>;
 type Sort = { key: Column; descending: boolean };
 const pageSize = 50;
 const wholeNumber = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
+const wholePercent = new Intl.NumberFormat("ko-KR", { style: "percent", maximumFractionDigits: 0 });
 const allChoices = "(전체)";
 
 function compareCells(left: Cell, right: Cell) {
@@ -47,10 +48,13 @@ function compareCells(left: Cell, right: Cell) {
     ? left - right : String(left).localeCompare(String(right), "ko", { numeric: true });
 }
 
-function cellText(key: Column, value: Cell) {
+function cellText(key: Column, value: Cell, baseline?: ComparisonRow) {
   if (typeof value !== "number") return display(value);
-  if ((key === "count_delta" || key === "minutes_delta") && value !== 0) {
-    return `${value > 0 ? "▲" : "▼"} ${wholeNumber.format(Math.abs(value))}`;
+  if (key === "count_delta" || key === "minutes_delta") {
+    const base = key === "count_delta" ? baseline?.count : baseline?.total_minutes;
+    const direction = value > 0 ? "▲ " : value < 0 ? "▼ " : "";
+    const rate = base ? wholePercent.format(Math.abs(value / base)) : "—";
+    return `${direction}${wholeNumber.format(Math.abs(value))} (${rate})`;
   }
   return wholeNumber.format(value);
 }
@@ -80,6 +84,7 @@ function ComparisonChart({ rows, metric, title }: { rows: ComparisonRow[]; metri
 }
 
 function ComparisonResults({ rows, level }: Pick<Comparison, "rows" | "level">) {
+  const baseline = rows.find((row) => row.role === "base");
   const [excluded, setExcluded] = useState<Exclusions>({});
   const [filterColumn, setFilterColumn] = useState<Column>("factory");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -95,7 +100,7 @@ function ComparisonResults({ rows, level }: Pick<Comparison, "rows" | "level">) 
   const repeatedLabels = new Set<string>();
   const optionLabels = new Set<string>();
   for (const value of choices) {
-    const label = cellText(filterColumn, value);
+    const label = cellText(filterColumn, value, baseline);
     if (optionLabels.has(label)) repeatedLabels.add(label);
     optionLabels.add(label);
   }
@@ -137,7 +142,7 @@ function ComparisonResults({ rows, level }: Pick<Comparison, "rows" | "level">) 
           onChange={(event) => updateFilter(new Set(event.target.checked ? [] : choices))} />전체</label>
         <div className="compare-filter-options">
           {choices.map((value) => {
-            const label = cellText(filterColumn, value);
+            const label = cellText(filterColumn, value, baseline);
             return <label className="checkbox" key={JSON.stringify(value)}>
               <input type="checkbox" checked={!excluded[filterColumn]?.has(value)} onChange={(event) => {
                 const next = new Set(excluded[filterColumn]);
@@ -168,7 +173,7 @@ function ComparisonResults({ rows, level }: Pick<Comparison, "rows" | "level">) 
             if ((key === "count_delta" || key === "minutes_delta") && typeof value === "number" && value !== 0) {
               className += value > 0 ? " compare-increase" : " compare-decrease";
             }
-            return <td className={className} key={key}>{key === "factory" && row.role === "base" && <small className="compare-baseline">기준</small>}{cellText(key, value)}</td>;
+            return <td className={className} key={key}>{key === "factory" && row.role === "base" && <small className="compare-baseline">기준</small>}{cellText(key, value, baseline)}</td>;
           })}
         </tr>)}</tbody>
       </table>

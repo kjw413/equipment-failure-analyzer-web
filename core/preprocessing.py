@@ -290,10 +290,10 @@ def standardize(
             else equipment_code or raw_equipment_name
         )
         organization = resolve_organization(
-            organization_code, raw_line_name, name_settings, source=name_source
+            organization_code, raw_line_name, name_settings, source=name_source, line_code=line_code
         )
         factory, team = organization["factory"], organization["team"]
-        team_equipment = f"{factory} / {team}" if factory != K["missing"] else team
+        team_equipment = f"{factory} / {team}" if factory and team else ""
         raw_mid = text(get("code_mid"))
         if loaded.profile == "mes_downtime_v1":
             target = (

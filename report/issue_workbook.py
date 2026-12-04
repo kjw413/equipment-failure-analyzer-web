@@ -10,6 +10,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from core.equipment_names import assigned_organization_rows
 from core.issue_analysis import (
     ALL,
     FACT_COLUMNS,
@@ -60,9 +61,8 @@ class IssueWorkbook:
         )
         self.default_case = ALL
         self.filter_scopes = {}
-        self.organizations = (
-            self.facts[["factory", "team"]].drop_duplicates().sort_values(["factory", "team"])
-        )
+        assigned = assigned_organization_rows(self.facts, "factory", "team")
+        self.organizations = assigned[["factory", "team"]].drop_duplicates().sort_values(["factory", "team"])
         self.org_labels = []
         for number, (factory, team) in enumerate(
             self.organizations.itertuples(index=False, name=None), 1
@@ -93,12 +93,15 @@ class IssueWorkbook:
         ws.sheet_state = "hidden"
         lists = self.b.wb.create_sheet("_issue_lists")
         self.lists = {}
-        for index, key in enumerate(("factory", "team", "asset", "module", "organization"), 1):
-            values = (
-                self.org_labels if key == "organization" else [ALL, *sorted(set(self.facts[key]))]
-            )
-            if not values:
-                values = [ALL]
+        options = {
+            "factory": assigned_organization_rows(self.facts, "factory")["factory"],
+            "team": self.organizations["team"],
+            "asset": self.facts["asset"],
+            "module": self.facts["module"],
+        }
+        choices = {key: [ALL, *sorted(set(values))] for key, values in options.items()}
+        choices["organization"] = self.org_labels or [ALL]
+        for index, (key, values) in enumerate(choices.items(), 1):
             for row, value in enumerate(values, 1):
                 cell = lists.cell(row, index, value)
                 cell.data_type = "s"

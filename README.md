@@ -4,24 +4,28 @@ Next.js에서 분석 조건을 설정하고 결과를 검수합니다. FastAPI�
 
 ## Windows에서 실행하기
 
-1. [설비 고장 분석기 실행.bat](<설비 고장 분석기 실행.bat>)를 더블클릭합니다.
-2. 파일 탐색기에서 Excel 파일 하나를 실행 창의 **Excel 파일을 여기에 끌어놓으세요** 영역에 놓습니다. **파일 선택** 버튼으로도 열 수 있습니다.
-3. 브라우저가 열리면 선택한 파일을 확인하고 **분석 실행**을 누릅니다.
+받은 ZIP 전체를 쓰기 가능한 로컬 폴더에 압축 해제한 뒤, 아래 순서로 시작합니다.
+
+| 받은 파일 | 처음 열 때 | 다음부터 열 때 |
+| --- | --- | --- |
+| 배포용 ZIP (`EFA_Web_Portable_win64_*.zip`) | `EFA_Web_Portable` 폴더에서 **설비 고장 분석기 실행.bat**를 더블클릭합니다. Python과 Node.js가 포함되어 있습니다. | **설비 고장 분석기 실행.bat** |
+| 프로젝트 소스 ZIP | 최상위 폴더에서 **setup-windows.bat**를 더블클릭합니다. 인터넷에 연결한 상태에서 `Setup complete`가 표시되면 **설비 고장 분석기 실행.bat**를 엽니다. | **설비 고장 분석기 실행.bat** |
+
+[설비 고장 분석기 실행.bat](<설비 고장 분석기 실행.bat>)를 열면 파일 선택 창이 나타납니다. 파일 탐색기에서 Excel 파일 하나를 **Excel 파일을 여기에 끌어놓으세요** 영역에 놓거나 **파일 선택**을 누릅니다. 브라우저가 열리면 선택한 파일을 확인하고 **분석 실행**을 누릅니다.
 
 다른 파일을 열려면 실행 창에서 `Ctrl+C`로 종료한 뒤 같은 실행기로 다시 선택합니다.
 
-### 처음 설치
+### 소스 설치와 복구
 
-Python 3.11~3.13과 Node.js 22 이상이 설치된 상태에서 저장소 루트의 PowerShell에서 한 번 실행합니다.
+`setup-windows.bat`는 [scripts/setup-windows.ps1](scripts/setup-windows.ps1)을 자동으로 호출합니다. 두 파일은 압축을 푼 폴더 구조 그대로 둡니다.
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-npm.cmd --prefix frontend ci
-npm.cmd --prefix frontend run build
-```
+초기 상태의 Windows 10·11 x64에서 기본 PowerShell로 설치할 수 있습니다. Windows 11 ARM64에서는 x64 에뮬레이션을 사용합니다. Git, WinGet, Microsoft Excel 없이 일반 사용자 권한으로 설치할 수 있습니다.
 
-### 다른 Windows PC에 배포
+배치는 사용 가능한 Python 3.11~3.14(x64)와 Node.js 22 이상을 확인합니다. 필요한 런타임이 없으면 공식 Python 3.14와 Node.js 24 LTS를 `runtime/`에 내려받습니다. 이어서 `.venv`에 Python 패키지를 설치하고 `frontend/package-lock.json`의 프런트엔드 의존성을 확인한 뒤 웹 앱을 빌드합니다.
+
+설치가 중단되었거나 소스를 업데이트했으면 `setup-windows.bat`를 다시 실행합니다. Uvicorn 실행 파일이 누락되면 같은 버전을 다시 설치하고, Next.js 실행 파일(`next.cmd`)이 누락되면 프런트엔드 패키지를 다시 설치합니다. 백엔드 앱 로딩과 프런트엔드 빌드가 모두 성공하면 `Setup complete`가 표시됩니다.
+
+### 배포용 ZIP 만들기 (Windows x64 개발 PC)
 
 개발 PC에서 설치와 프런트엔드 빌드를 마칩니다. [공식 Node.js Windows x64 ZIP](https://nodejs.org/en/download)을 풀고 그 안의 `node.exe`를 아래처럼 지정하면 `dist/`에 배포 ZIP이 생성됩니다.
 
@@ -29,7 +33,9 @@ npm.cmd --prefix frontend run build
 .\.venv\Scripts\python.exe scripts/build_portable.py --node "C:\tools\node-win-x64\node.exe"
 ```
 
-대상 PC에서 ZIP 전체를 압축 해제하고 최상위의 **설비 고장 분석기 실행.bat**를 엽니다. ZIP에 Python과 Node.js가 들어 있습니다.
+설치 배치가 Node.js를 내려받은 경우에는 `--node ".\runtime\node\node.exe"`를 사용할 수 있습니다.
+
+`dist/`에 생성된 `EFA_Web_Portable_win64_날짜_시간.zip`을 전달합니다. ZIP에는 실행 파일과 함께 `README.md`와 `실행 안내.txt`가 들어 있습니다.
 
 ### 터미널에서 파일 지정 또는 브라우저 업로드
 

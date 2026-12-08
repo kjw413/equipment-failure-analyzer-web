@@ -14,14 +14,14 @@ import pandas as pd
 from fastapi import Depends, FastAPI, File, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from fault_comparison_api import comparison_payload
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 from workspace import Workspace, records, table_payload
 
-from core.issue_analysis import issue_summary, select_issues
+from core.component_analysis import detailed_equipment_label, detailed_equipment_table
 from core.models import AnalysisOptions, UserError
 from report.export_bundle import export_bundle
-from report.fault_comparison import comparison_facts, line_catalog
 
 
 @asynccontextmanager
@@ -202,6 +202,23 @@ def filter_rows(frame: pd.DataFrame, field: str | None, value: str | None) -> pd
     return frame.loc[values.astype("string").eq(value).fillna(False)]
 
 
+@app.get("/api/overview/drilldown")
+def overview_drilldown(workspace: WorkspaceDep, line: str | None = None) -> dict:
+    with workspace.lock:
+        result = workspace.require_result()
+        if line is None:
+            frame, field = result.tables["line"], "line"
+        else:
+            field = "detail_equipment"
+            if result.options.scope == "all":
+                selected = filter_rows(result.selected, "line", line)
+                frame = detailed_equipment_table(selected, include_nonfault=True)
+            else:
+                frame = filter_rows(result.tables["detailed_equipment"], "line", line)
+        ranking = frame[[field, "count", "total_minutes"]].rename(columns={field: "name"})
+        return {"rows": records(ranking)}
+
+
 @app.get("/api/table/{key}")
 def table(
     workspace: WorkspaceDep,
@@ -218,8 +235,15 @@ def table(
 ) -> dict:
     with workspace.lock:
         frame = workspace.table_frame(key)
-        frame = filter_rows(frame, filter_field, filter_value)
         frame = filter_rows(frame, filter_field2, filter_value2)
+        if key == "detail" and filter_field == "overview_module" and filter_value is not None:
+            matches = [
+                detailed_equipment_label(record) == filter_value
+                for record in frame.to_dict("records")
+            ]
+            frame = frame.loc[matches]
+        else:
+            frame = filter_rows(frame, filter_field, filter_value)
         if q.strip() and not frame.empty:
             matches = pd.Series(False, index=frame.index)
             for _, values in frame.items():
@@ -253,48 +277,10 @@ def edit_event(
         return workspace.edit_event(event_id, source_row, edit.values, edit.confirm)
 
 
-COMPARISON_AXES = ("factory", "team", "line", "family", "module", "symptom")
-
-
-def comparison_summary(selected: pd.DataFrame) -> dict:
-    total = selected["minutes"].sum(min_count=1)
-    fields = ["factory", "team", "line", "module", "symptom"]
-    groups = issue_summary(selected, fields)
-    return {
-        "count": len(selected),
-        "total_minutes": None if pd.isna(total) else float(total),
-        "rows": records(groups.head(100)),
-        "group_count": len(groups),
-    }
-
-
 @app.get("/api/comparison")
 def comparison(workspace: WorkspaceDep, request: Request) -> dict:
     with workspace.lock:
-        facts = comparison_facts(workspace.require_result())
-        catalog = line_catalog(facts)
-        choices = dict(zip(zip(catalog.factory, catalog.team, catalog.asset), catalog.choice))
-        facts["line"] = [
-            choices[identity] for identity in zip(facts.factory, facts.team, facts.asset)
-        ]
-        baseline, candidate = [
-            select_issues(
-                facts,
-                **{
-                    axis: request.query_params.get(prefix + axis) or None
-                    for axis in COMPARISON_AXES
-                },
-            )
-            for prefix in ("base_", "compare_")
-        ]
-        eligible = candidate.loc[~candidate["record_id"].isin(baseline["record_id"])]
-        return {
-            "choices": {
-                axis: sorted(facts[axis].dropna().unique().tolist()) for axis in COMPARISON_AXES
-            },
-            "base": comparison_summary(baseline),
-            "comparison": comparison_summary(eligible),
-        }
+        return comparison_payload(workspace.require_result(), request.query_params)
 
 
 EXCEL_MEDIA_TYPES = {

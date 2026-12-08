@@ -20,6 +20,7 @@ from core.aggregation import (
 )
 from core.classification_policy import unresolved_classifications
 from core.component_analysis import detailed_equipment_table
+from core.equipment_names import assigned_organization_rows
 from core.failure_modes import UNKNOWN_EQUIPMENT
 from core.i18n import UNMATCHED, K
 from core.models import AnalysisOptions, AnalysisResult, LoadedData
@@ -41,6 +42,7 @@ def select_records(records: pd.DataFrame, options: AnalysisOptions) -> pd.DataFr
     if options.factory is not None:
         selected = selected.loc[selected["factory"].eq(options.factory)]
     if options.team is not None:
+        selected = assigned_organization_rows(selected, "factory", "team")
         selected = selected.loc[selected["team"].eq(options.team)]
     if options.deduplicate:
         selected = selected.drop_duplicates("event_id", keep="first")
@@ -54,18 +56,23 @@ def analyze(
         raise ValueError("Date range is reversed")
     d = select_records(records, options)
     known_products = d.loc[d["product"].ne(K["missing"])]
+    equipment_records = (
+        assigned_organization_rows(d, "equipment") if options.equipment_basis in ("factory", "team") else d
+    )
     tables = {
-        "equipment": grouped(d, ["equipment"]),
+        "factory": grouped(assigned_organization_rows(d, "factory"), ["factory"]),
+        "team": grouped(assigned_organization_rows(d, "factory", "team"), ["factory", "team"]),
+        "equipment": grouped(equipment_records, ["equipment"]),
         "line": grouped(d, ["line"]),
         "product": grouped(d, ["product"])
         if len(known_products)
         else grouped(d.iloc[:0], ["product"]),
         "type": grouped(d, ["type"]),
         "raw_kind": grouped(records, ["kind"]),
-        "equipment_type": grouped(d, ["equipment", "type"]),
+        "equipment_type": grouped(equipment_records, ["equipment", "type"]),
         "product_type": grouped(d, ["product", "type"]),
-        "equipment_product": grouped(d, ["equipment", "product"]),
-        "triple": grouped(d, ["equipment", "product", "type"]),
+        "equipment_product": grouped(equipment_records, ["equipment", "product"]),
+        "triple": grouped(equipment_records, ["equipment", "product", "type"]),
         **{f"trend_{f}": trend(d, f) for f in ("day", "week", "month", "year")},
         "long_stops": descending(d, "minutes").head(options.top_n).copy(),
     }
@@ -121,7 +128,7 @@ def analyze(
         "mean_minutes": float(d["minutes"].mean()) if valid_count else None,
         "max_minutes": float(d["minutes"].max()) if valid_count else None,
         "mapped_name_rows": int(d["name_mapped"].sum()),
-        "equipment_count": int(d["equipment"].nunique()),
+        "equipment_count": int(equipment_records["equipment"].nunique()),
         "line_count": int(d.loc[d["line"].ne(K["missing"]), "line"].nunique()),
         "registered_count": int(d.loc[d["registered"].ne(K["missing"]), "registered"].nunique()),
         "target_count": int(

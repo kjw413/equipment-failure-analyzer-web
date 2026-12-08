@@ -29,8 +29,9 @@ def bundle_python(destination: Path) -> None:
         shutil.copy2(base / name, destination)
     for dll in base.glob("vcruntime*.dll"):
         shutil.copy2(dll, destination)
-    for directory in ("DLLs", "tcl"):
-        shutil.copytree(base / directory, destination / directory, ignore=IGNORED)
+    shutil.copytree(base / "DLLs", destination / "DLLs", ignore=IGNORED)
+    if (base / "tcl").is_dir():
+        shutil.copytree(base / "tcl", destination / "tcl", ignore=IGNORED)
     shutil.copytree(
         base / "Lib",
         destination / "Lib",

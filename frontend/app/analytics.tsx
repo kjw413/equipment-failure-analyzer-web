@@ -1,14 +1,16 @@
 "use client";
 
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Clock3, Gauge, TriangleAlert } from "lucide-react";
+import { Activity, ArrowRight, Clock3, Gauge, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { DataGrid, Empty, useApi, type Filter } from "./data-grid";
-import { comparisonFields, display, params, type Analysis, type Comparison, type ComparisonField, type RecordRow, type Table } from "./lib";
+import { display, params, type Analysis, type RecordRow, type Table } from "./lib";
+import { OverviewDrilldown } from "./overview-drilldown";
+import { TrendChart, type Metric } from "./trend-chart";
 
 const metrics = [
   { key: "selected_rows", label: "분석 기록", unit: "건", icon: Activity },
   { key: "total_minutes", label: "정지시간", unit: "분", icon: Clock3 },
-  { key: "equipment_count", label: "설비 수", unit: "대", icon: Gauge },
+  { key: "line_count", label: "라인 수", unit: "개", icon: Gauge },
   { key: "review_rows", label: "검토 필요", unit: "건", icon: TriangleAlert },
 ];
 
@@ -27,7 +29,6 @@ export function Metrics({ analysis }: { analysis: Analysis }) {
   </>;
 }
 
-type Metric = "count" | "total_minutes";
 type ChartOption = { key: string; label: string; field: string };
 const breakdowns: ChartOption[] = [
   { key: "line", label: "라인별", field: "line" },
@@ -79,11 +80,12 @@ export function ChartPanel({
   const choices = (mode === "trend" ? periods : breakdowns).filter((item) => analysis.tables.some(({ key }) => key === item.key));
   const active = choices.find(({ key }) => key === selected) ?? choices[0];
   const timeline = active && periodKeys.has(active.key);
+  const lineDrilldown = mode === "overview" && active?.key === "line";
   const filter = active?.key === "equipment_types" && equipment ? { field: "equipment", value: equipment } : undefined;
   const query = active?.key === "trend_day" ? month : "";
   const filteredEquipments = useApi<Table>(active?.key === "equipment_types" ? "/table/equipment?limit=200" : null, revision);
   const months = useApi<Table>(mode === "trend" ? "/table/trend_month?limit=200" : null, revision);
-  const chart = useApi<Table>(active ? `/table/${active.key}${params({
+  const chart = useApi<Table>(active && !lineDrilldown ? `/table/${active.key}${params({
     limit: timeline ? 60 : analysis.options.top_n,
     q: query,
     sort: timeline ? "period" : metric,
@@ -94,7 +96,7 @@ export function ChartPanel({
   const rows = chart.data?.rows ?? [];
   const maximum = Math.max(1, ...rows.map((row) => Number(row[metric]) || 0));
 
-  function clickBar(row: RecordRow) {
+  function drillDown(row: RecordRow) {
     if (!active || row[active.field] == null) return;
     const value = String(row[active.field]);
     if (active.key === "trend_month") {
@@ -126,28 +128,28 @@ export function ChartPanel({
         </select>}
       </div>
     </div>
+    {lineDrilldown && <OverviewDrilldown key={revision} revision={revision} metric={metric}
+      topN={analysis.options.top_n} onHistory={onHistory} />}
     {chart.error && <div role="alert" className="notice error">{chart.error}</div>}
     {chart.loading && <Empty><span role="status">차트를 불러오는 중…</span></Empty>}
-    {!chart.loading && !chart.error && !rows.length && <Empty>표시할 집계가 없습니다.</Empty>}
-    {!!rows.length && active && <div className="bars" aria-label={`${active.label} ${metric === "count" ? "건수" : "정지시간"} 차트`}>
+    {!lineDrilldown && !chart.loading && !chart.error && !rows.length && <Empty>표시할 집계가 없습니다.</Empty>}
+    {!!rows.length && active && timeline && <TrendChart key={`${active.key}/${query}/${metric}`} rows={rows} metric={metric}
+      periodLabel={active.label} onDrill={active.key === "trend_month" ? drillDown : undefined} />}
+    {!!rows.length && active && !timeline && <div className="bars" aria-label={`${active.label} ${metric === "count" ? "건수" : "정지시간"} 차트`}>
       {rows.map((row, index) => {
         const drill = historyFilter(active.key, active.field, row);
         const name = drill?.also ? `${drill.also.value} · ${drill.value}` : display(row[active.field]);
         const number = Number(row[metric]) || 0;
-        const clickable = !timeline || active.key === "trend_month";
-        const content = <>
+        return <button className="bar-row" key={`${name}/${index}`} onClick={() => drillDown(row)}>
           <span className="bar-label">{name}</span>
           <span className="bar-track"><span className="bar-fill" style={{ width: `${Math.max(0, number / maximum) * 100}%` }} /></span>
           <span className="bar-value">{display(number)}{metric === "count" ? "건" : "분"}</span>
-          {clickable && <ArrowRight className="bar-action" size={15} aria-hidden />}
-        </>;
-        return clickable
-          ? <button className="bar-row" key={`${name}/${index}`} onClick={() => clickBar(row)}>{content}</button>
-          : <div className="bar-row" key={`${name}/${index}`}>{content}</div>;
+          <ArrowRight className="bar-action" size={15} aria-hidden />
+        </button>;
       })}
     </div>}
     {mode === "trend" && active && <DataGrid key={`${active.key}/${query}`} tableKey={active.key} revision={revision} query={query}
-      onDrill={active.key === "trend_month" ? clickBar : undefined} drillLabel="일별 보기" />}
+      onDrill={active.key === "trend_month" ? drillDown : undefined} drillLabel="일별 보기" />}
   </section>;
 }
 
@@ -173,74 +175,5 @@ export function BreakdownTables({
     {active ? <DataGrid key={active.key} tableKey={active.key} revision={revision} onOpen={active.key === "long_stops" ? onOpen : undefined}
       onDrill={field ? (row) => { const drilled = historyFilter(active.key, field, row); if (drilled) onHistory(drilled); } : undefined} />
       : <Empty>표시할 집계가 없습니다.</Empty>}
-  </section>;
-}
-
-const comparisonLabels: Record<string, string> = {
-  ...comparisonFields,
-  equipment: "설비",
-  detail_equipment: "상세설비",
-  count: "건수",
-  total_minutes: "정지시간 (분)",
-  label: "항목",
-  key: "항목",
-  name: "이름",
-};
-
-function ComparisonTable({ rows }: { rows: RecordRow[] }) {
-  const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-  return <div className="table-scroll" tabIndex={0}>
-    <table>
-      <thead><tr>{columns.map((key) => <th key={key}>{comparisonLabels[key] ?? key}</th>)}</tr></thead>
-      <tbody>{rows.map((row, index) => <tr key={index}>{columns.map((key) => <td className={typeof row[key] === "number" ? "numeric" : undefined} key={key}>{display(row[key])}</td>)}</tr>)}</tbody>
-    </table>
-    {!rows.length && <Empty>조건에 맞는 기록이 없습니다.</Empty>}
-  </div>;
-}
-
-export function ComparisonPanel({ revision }: { revision: number }) {
-  const [base, setBase] = useState<Partial<Record<ComparisonField, string>>>({});
-  const [compared, setCompared] = useState<Partial<Record<ComparisonField, string>>>({});
-  const fields = Object.entries(comparisonFields) as [ComparisonField, string][];
-  const query = params(Object.fromEntries(fields.flatMap(([key]) => [[`base_${key}`, base[key]], [`compare_${key}`, compared[key]]])));
-  const defaults = useApi<Comparison>("/comparison", revision);
-  const filtered = useApi<Comparison>(query ? `/comparison${query}` : null, revision);
-  const current = query ? filtered : defaults;
-  const data = current.data;
-  const choices = data?.choices ?? defaults.data?.choices;
-  const countChange = data ? data.comparison.count - data.base.count : 0;
-  const minutesChange = data?.comparison.total_minutes != null && data.base.total_minutes != null
-    ? data.comparison.total_minutes - data.base.total_minutes : null;
-
-  return <section className="card">
-    <div className="section-heading"><div><h2>고장 비교</h2><p>양쪽에 해당하는 이력은 기준에만 집계됩니다.</p></div></div>
-    <div className="compare-grid">
-      {([
-        { label: "기준", selection: base, update: setBase, result: data?.base },
-        { label: "비교 대상", selection: compared, update: setCompared, result: data?.comparison },
-      ]).map(({ label, selection, update, result }) => <div className="compare-panel" key={label}>
-        <div className="section-heading"><h3>{label}</h3>
-          <button className="button plain" onClick={() => update({})}>초기화</button>
-        </div>
-        <div className="form-grid">
-          {fields.map(([key, caption]) => <label key={key}>{caption}
-            <select value={selection[key] ?? ""} onChange={(event) => update((previous) => ({ ...previous, [key]: event.target.value }))}>
-              <option value="">전체</option>
-              {(choices?.[key] ?? []).map((item) => <option key={item}>{item}</option>)}
-            </select>
-          </label>)}
-        </div>
-        {result && <>
-          <div className="compare-stat"><strong>{display(result.count)}건</strong><strong>{result.total_minutes == null ? "정지시간 미기재" : `${display(result.total_minutes)}분`}</strong></div>
-          <ComparisonTable rows={result.rows} />
-          {result.group_count > result.rows.length && <p className="muted">전체 {display(result.group_count)}개 그룹 중 상위 {display(result.rows.length)}개 표시</p>}
-        </>}
-      </div>)}
-    </div>
-    {current.loading && <Empty><span role="status">비교 결과를 불러오는 중…</span></Empty>}
-    {current.error && <div role="alert" className="notice error">{current.error}</div>}
-    {data && <div className="compare-delta">{(minutesChange ?? countChange) > 0 ? <ArrowUpRight size={18} /> : <ArrowDownRight size={18} />} 차이
-      <strong>{countChange > 0 && "+"}{display(countChange)}건</strong>
-      {minutesChange != null && <strong>{minutesChange > 0 && "+"}{display(minutesChange)}분</strong>}</div>}
   </section>;
 }

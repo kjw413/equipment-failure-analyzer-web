@@ -18,6 +18,7 @@ from core.equipment_names import (
     effective_name_source,
     normalize_name_settings,
     resolve_group,
+    resolve_line_names,
     resolve_name,
     resolve_organization,
 )
@@ -205,6 +206,7 @@ def standardize(
     name_settings = normalize_name_settings(config.get("equipment_names", {"schema_version": 1}))
     name_source = effective_name_source(loaded, name_settings)
     name_mapping = active_name_mapping(loaded, name_settings)
+    line_names = resolve_line_names(loaded, name_mapping) if name_source == "line" else {}
     classifier = FaultClassifier(
         config["rules"],
         settings.get("classifier"),
@@ -278,22 +280,22 @@ def standardize(
         raw_line_name = text(get("line_name"))
         raw_equipment_name = text(get("equipment_name"))
         equipment_code = text(get("equipment_id"))
-        report_equipment, name_mapped = resolve_name(
-            line_code if name_source == "line" else equipment_code,
-            raw_line_name if name_source == "line" else raw_equipment_name,
-            name_mapping,
-        )
-        equipment_group = resolve_group(report_equipment, name_settings["grouping"])
         organization_code = (
             line_code or raw_line_name
             if name_source == "line"
             else equipment_code or raw_equipment_name
         )
+        if name_source == "line":
+            key = code_key(organization_code)
+            report_equipment, name_mapped = line_names.get(key, K["missing"]), key in name_mapping
+        else:
+            report_equipment, name_mapped = resolve_name(equipment_code, raw_equipment_name, name_mapping)
+        equipment_group = resolve_group(report_equipment, name_settings["grouping"])
         organization = resolve_organization(
-            organization_code, raw_line_name, name_settings, source=name_source
+            organization_code, raw_line_name, name_settings, source=name_source, line_code=line_code
         )
         factory, team = organization["factory"], organization["team"]
-        team_equipment = f"{factory} / {team}" if factory != K["missing"] else team
+        team_equipment = f"{factory} / {team}" if factory and team else ""
         raw_mid = text(get("code_mid"))
         if loaded.profile == "mes_downtime_v1":
             target = (

@@ -1,15 +1,17 @@
 """Hierarchical department / line / module comparisons over retained fault facts."""
 
 from copy import copy
+from decimal import ROUND_HALF_UP, Decimal
 
 import pandas as pd
-from openpyxl.styles import Border, PatternFill, Side
+from openpyxl.formatting.rule import FormulaRule
+from openpyxl.styles import Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as letter
 from openpyxl.utils.cell import range_boundaries
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from core.equipment_names import resolve_group
+from core.equipment_names import assigned_organization_rows, resolve_group
 from core.issue_analysis import ALL
 from report.issue_workbook import escaped_cell, exact, ref, report_issue_facts
 
@@ -92,7 +94,8 @@ def _install_filter_view(builder, ws):
 
 
 def comparison_facts(result):
-    facts = report_issue_facts(result.selected)
+    records = assigned_organization_rows(result.selected, "factory", "team")
+    facts = report_issue_facts(records)
     source = result.selected.set_index("record_id")
     grouping = result.config_snapshot.get("equipment_names", {}).get("grouping")
     families = source.get("equipment_group", pd.Series(dtype=object)).to_dict()
@@ -125,6 +128,29 @@ def line_catalog(facts):
         labels.append(label)
     catalog["choice"] = labels
     return catalog
+
+
+def comparison_line_families(facts):
+    return (
+        facts.groupby(["factory", "team", "asset"], sort=False)
+        .family.agg(lambda items: ", ".join(sorted(set(items))))
+        .to_dict()
+    )
+
+
+def _change_label(value, baseline):
+    """Match the Excel formula's whole-number display in the saved report cache."""
+    if not isinstance(value, (int, float)) or not isinstance(baseline, (int, float)):
+        return ""
+    delta = value - baseline
+    direction = "▲ " if delta > 0 else "▼ " if delta < 0 else ""
+    magnitude = abs(Decimal(str(delta)))
+    amount = magnitude.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    rate = "—"
+    if baseline:
+        percent = magnitude * 100 / abs(Decimal(str(baseline)))
+        rate = f"{percent.quantize(Decimal('1'), rounding=ROUND_HALF_UP)}%"
+    return f"{direction}{amount:,} ({rate})"
 
 
 def install_fault_comparison(b):
@@ -164,11 +190,7 @@ def install_fault_comparison(b):
         org.append([organization_label(factory, team), factory, team])
     first_org = organization_label(*orgs[0]) if orgs else ALL
     first_factory, first_team = orgs[0] if orgs else ("", "")
-    families = (
-        facts.groupby(["factory", "team", "asset"], sort=False)
-        .family.agg(lambda items: ", ".join(sorted(set(items))))
-        .to_dict()
-    )
+    families = comparison_line_families(facts)
     units = new("_fault_units", ["라인 선택", "공장", "팀", "설비군", "라인"])
     for factory, team, asset, choice in catalog.itertuples(index=False, name=None):
         units.append([choice, factory, team, families[(factory, team, asset)], asset])
@@ -413,25 +435,34 @@ def install_fault_comparison(b):
             ws[f"{target}{row}"]._style = copy(body_styles.get(target))
             ws[f"{target}{row}"].number_format = "General" if target in "ABCDLM" else "#,##0"
         for target, metric, baseline_row, key in [("H", "E", 5, "count"), ("I", "F", 6, "minutes")]:
-            base = first[key] if first else ""
-            value = (
-                item[key] - base
-                if item and isinstance(item[key], (int, float)) and isinstance(base, (int, float))
-                else ""
-            )
-            put(
+            baseline = f"'_fault_state'!$B${baseline_row}"
+            current = f"{metric}{row}"
+            delta = f"({current}-{baseline})"
+            direction = f'IF({delta}>0,"▲ ",IF({delta}<0,"▼ ",""))'
+            rate = f'IF({baseline}=0,"—",TEXT(ABS({delta}/{baseline}),"0%"))'
+            cell = put(
                 ws,
                 f"{target}{row}",
-                f'=IF(OR(M{row}="",{metric}{row}="",\'_fault_state\'!$B${baseline_row}=""),"",{metric}{row}-\'_fault_state\'!$B${baseline_row})',
-                value,
+                f'=IF(OR(M{row}="",{current}="",{baseline}=""),"",'
+                f'{direction}&TEXT(ABS({delta}),"#,##0")&" ("&{rate}&")")',
+                _change_label(item[key], first[key]) if item and first else "",
             )
-            ws[f"{target}{row}"]._style = copy(body_styles[target])
-            ws[f"{target}{row}"].number_format = '[Red]"▲ "#,##0;[Blue]"▼ "#,##0;0'
+            cell._style = copy(body_styles[target])
+            cell.number_format = "General"
+            alignment = copy(cell.alignment)
+            alignment.wrap_text = False
+            alignment.shrink_to_fit = True
+            cell.alignment = alignment
         ws.row_dimensions[row].height = ROW_HEIGHT
         ws.row_dimensions[row].hidden = bool(
             getattr(b, "macro_navigation", False)
         ) and offset >= len(initial_rows)
     bottom = FIRST + capacity - 1
+    for arrow, color in [("▲", "FFFF0000"), ("▼", "FF0000FF")]:
+        ws.conditional_formatting.add(
+            f"H{FIRST}:I{bottom}",
+            FormulaRule(formula=[f'LEFT(H{FIRST},1)="{arrow}"'], font=Font(color=color)),
+        )
     ws.auto_filter.ref = f"A{FIRST - 1}:L{bottom}"
     ws.print_title_rows = f"{FIRST - 1}:{FIRST - 1}"
     ws.print_area = f"A1:L{FIRST + max(1, len(initial_rows)) - 1}"

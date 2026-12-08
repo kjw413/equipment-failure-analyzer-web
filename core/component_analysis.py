@@ -150,7 +150,14 @@ def component_tables(records: pd.DataFrame) -> dict[str, pd.DataFrame]:
     }
 
 
-def detailed_equipment_table(records: pd.DataFrame) -> pd.DataFrame:
+def detailed_equipment_label(record: dict) -> str:
+    if record.get("kind") != K["fault"]:
+        return K["nonfault"]
+    category = final_component(record) or known_fields(record)
+    return category.get("detail_equipment") or "상세설비 미상"
+
+
+def detailed_equipment_table(records: pd.DataFrame, *, include_nonfault: bool = False) -> pd.DataFrame:
     """One event/time allocation by line and supported module, including unknowns.
 
     Pending records may identify a module while their failed part remains open.
@@ -167,13 +174,12 @@ def detailed_equipment_table(records: pd.DataFrame) -> pd.DataFrame:
     ]
     rows = []
     for record in records.to_dict("records"):
-        if record.get("kind") != K["fault"]:
+        if not include_nonfault and record.get("kind") != K["fault"]:
             continue
-        category = final_component(record) or known_fields(record)
         rows.append(
             {
                 "line": record.get("line", K["missing"]),
-                "detail_equipment": category.get("detail_equipment") or "상세설비 미상",
+                "detail_equipment": detailed_equipment_label(record),
                 "minutes": record.get("minutes"),
                 "review_count": int(
                     record.get("status") in (K["review"], *UNMATCHED, K["manual_multi"])

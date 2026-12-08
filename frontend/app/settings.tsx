@@ -147,7 +147,7 @@ function EquipmentNames({ settings, busy, onSave }: { settings: Settings; busy: 
           <td>{display(row.raw)}</td>
           {(Object.entries(nameFields) as [keyof typeof nameFields, string][]).map(([key, label]) => <td key={key}>
             <input aria-label={label} value={row[key]} disabled={busy}
-              placeholder={key === "factory" ? settings.organization_catalog[source]?.[row.code]?.factory || undefined : undefined}
+              placeholder={key === "factory" || key === "team" ? settings.organization_catalog[source]?.[row.code]?.[key] || undefined : undefined}
               onChange={(event) => setCatalog({ ...catalog, [source]: rows.map((item) => item.id === row.id ? { ...item, [key]: event.target.value } : item) })} />
           </td>)}
           <td><button className="button icon" aria-label="명칭 삭제" disabled={busy} onClick={() => setCatalog({ ...catalog, [source]: rows.filter((item) => item.id !== row.id) })}><Trash2 size={16} /></button></td>

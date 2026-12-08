@@ -2,7 +2,8 @@
 
 import { BadgeCheck, ChartSpline, Check, Factory, FileChartColumn, FileSpreadsheet, FolderOpen, GitCompareArrows, History, LoaderCircle, Sheet, SlidersHorizontal, TableProperties, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { BreakdownTables, ChartPanel, ComparisonPanel, Metrics } from "./analytics";
+import { BreakdownTables, ChartPanel, Metrics } from "./analytics";
+import { ComparisonPanel } from "./comparison";
 import { DataGrid, Empty, type Filter } from "./data-grid";
 import { EventDrawer } from "./event-drawer";
 import { api, apiResponse, defaultOptions, display, eventPath, json, type Analysis, type AnalysisOptions, type Mapping, type RecordRow, type Settings, type Source } from "./lib";
@@ -255,11 +256,6 @@ export default function Home() {
               {analysis && <>
                 <Metrics analysis={analysis} />
                 <ChartPanel mode="overview" analysis={analysis} revision={revision} onHistory={showHistory} />
-                <section className="card notes-card">
-                  <h2>분석 기준</h2>
-                  <p>{display(analysis.metrics.period)}</p>
-                  <details><summary>집계 기준 및 유의 사항 보기</summary><ul>{analysis.notes.map((note, index) => <li key={index}>{note}</li>)}</ul></details>
-                </section>
               </>}
             </>}
             {resultPages.has(page) && !analysis && <section className="card">

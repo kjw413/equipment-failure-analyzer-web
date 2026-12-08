@@ -199,7 +199,7 @@ class ReportBuilder:
             active_name_mapping(result.loaded, result.config_snapshot.get("equipment_names", {})),
             protected=[
                 value
-                for field in ("equipment_group", "factory", "team")
+                for field in ("report_equipment", "equipment_group", "factory", "team")
                 for value in result.all_records.get(field, [])
             ],
         )

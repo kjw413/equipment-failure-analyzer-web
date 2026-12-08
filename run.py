@@ -29,6 +29,8 @@ def select_local_source() -> Path | None:
                     "-NoLogo",
                     "-NoProfile",
                     "-Sta",
+                    "-ExecutionPolicy",
+                    "Bypass",
                     "-File",
                     str(WEB / "scripts" / "select-source.ps1"),
                 ],
@@ -94,6 +96,29 @@ def wait_for_http(url: str, process: subprocess.Popen, timeout: int | None = 90)
     raise RuntimeError(f"서버가 제한 시간 안에 응답하지 않았습니다. {url}")
 
 
+def ensure_frontend_build(frontend: Path, node: str, next_cli: Path, env: dict[str, str]) -> None:
+    build_id = frontend / ".next" / "BUILD_ID"
+    app_dir = frontend / "app"
+    if not app_dir.is_dir():  # Portable installations ship the compiled frontend only.
+        if not build_id.is_file():
+            raise RuntimeError("웹 화면 빌드가 없습니다. 배포용 ZIP을 다시 압축 해제하세요.")
+        return
+
+    if build_id.is_file():
+        built_at = build_id.stat().st_mtime_ns
+        inputs = [app_dir, *app_dir.rglob("*")]
+        inputs.extend(frontend / name for name in (
+            "next.config.mjs", "package.json", "package-lock.json", "tsconfig.json",
+        ))
+        if all(path.stat().st_mtime_ns <= built_at for path in inputs):
+            return
+
+    print("최신 소스로 웹 화면을 빌드하는 중입니다.", flush=True)
+    result = subprocess.run([node, str(next_cli), "build"], cwd=frontend, env=env)
+    if result.returncode:
+        raise RuntimeError(f"웹 화면 빌드에 실패했습니다 ({result.returncode}).")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="설비 고장 분석기 웹 버전 실행")
     parser.add_argument("--dev", action="store_true", help="Next.js 개발 모드로 실행")
@@ -114,8 +139,6 @@ def main() -> int:
     node = str(bundled_node) if bundled_node.is_file() else shutil.which("node")
     if node is None or not next_cli.is_file():
         parser.error("Node.js를 설치하고 frontend에서 npm ci를 실행하세요.")
-    if not args.dev and not (frontend / ".next" / "BUILD_ID").is_file():
-        parser.error("frontend에서 npm run build를 실행하세요.")
 
     api_origin = f"http://{HOST}:{API_PORT}"
     web_origin = f"http://localhost:{args.port}"
@@ -137,6 +160,9 @@ def main() -> int:
             source = select_local_source()
             if source is None:
                 return 0
+
+        if not args.dev:
+            ensure_frontend_build(frontend, node, next_cli, env)
 
         api_env = env.copy()
         if source is not None:

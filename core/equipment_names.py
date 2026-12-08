@@ -8,11 +8,17 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from typing import Any
+
+import pandas as pd
 
 from core.i18n import K
 from core.models import LoadedData, UserError
 from core.parsing import text as clean_text
+
+_FACTORIES_BY_LINE_PREFIX = {"L1": "남양주", "L2": "김해", "L3": "광주", "L4": "논산"}
+_TEAMS_BY_LINE_CODE = {"IC": "생산1팀", "MC": "생산2팀", "MB": "생산2팀"}
 
 
 def code_key(value: Any) -> str:
@@ -110,9 +116,25 @@ def extract_factory(raw_line_name: Any) -> str:
     """Use the first nonempty [factory] in the original line name."""
     for match in re.finditer(r"\[([^\[\]]*)\]", clean_text(raw_line_name)):
         factory = re.sub(r"\s+", " ", match.group(1)).strip()
-        if factory:
+        if factory and factory != K["missing"]:
             return factory
     return ""
+
+
+def _default_organization(line_code: Any, raw_line_name: Any) -> dict[str, str]:
+    code = code_key(line_code)
+    factory_prefix, team_code = code[:2], code[2:4]
+    team = ""
+    if factory_prefix in ("L3", "L4"):
+        team = "생산팀"
+    elif factory_prefix == "L1" and team_code == "FC":
+        team = "생산3팀"
+    elif factory_prefix in ("L1", "L2"):
+        team = _TEAMS_BY_LINE_CODE.get(team_code, "")
+    return {
+        "factory": _FACTORIES_BY_LINE_PREFIX.get(factory_prefix) or extract_factory(raw_line_name),
+        "team": team,
+    }
 
 
 def normalize_organization(value=None) -> dict[str, dict[str, dict[str, str]]]:
@@ -143,7 +165,7 @@ def normalize_organization(value=None) -> dict[str, dict[str, dict[str, str]]]:
                 text = text.strip()
                 if len(text) > 120 or re.search(r"[\x00-\x1f\x7f]", text):
                     raise UserError(f"{label} 이름의 길이 또는 줄바꿈을 확인하세요.")
-                entry[field] = text
+                entry[field] = "" if text == K["missing"] else text
             if not any(entry.values()):
                 continue
             if code in checked:
@@ -154,22 +176,27 @@ def normalize_organization(value=None) -> dict[str, dict[str, dict[str, str]]]:
 
 
 def resolve_organization(
-    code: Any, raw_line_name: Any, settings: dict, source: str = "line"
+    code: Any, raw_line_name: Any, settings: dict, source: str = "line", *, line_code: Any = None
 ) -> dict[str, str]:
-    """Manual assignments win; automatic factory data always uses the source line name."""
+    """Use manual assignments first, then defaults from the original line data."""
     if source not in ("line", "equipment"):
         raise UserError("공장/팀 설정 기준은 line 또는 equipment여야 합니다.")
     names = settings.get("equipment_names", settings)
     organization = normalize_organization(names.get("organization"))
-    return _organization_values(code, raw_line_name, organization[source])
+    if line_code is None and source == "line":
+        line_code = code
+    return _organization_values(code, line_code, raw_line_name, organization[source])
 
 
-def _organization_values(code, raw_line_name, assignments) -> dict[str, str]:
+def _organization_values(code, line_code, raw_line_name, assignments) -> dict[str, str]:
     entry = assignments.get(code_key(code), {})
-    return {
-        "factory": entry.get("factory") or extract_factory(raw_line_name) or K["missing"],
-        "team": entry.get("team") or K["missing"],
-    }
+    defaults = _default_organization(line_code, raw_line_name)
+    return {field: entry.get(field) or value for field, value in defaults.items()}
+
+
+def assigned_organization_rows(frame: pd.DataFrame, *fields: str) -> pd.DataFrame:
+    labels = frame[list(fields)]
+    return frame.loc[(labels.notna() & ~labels.isin(("", K["missing"]))).all(axis=1)]
 
 
 def organization_filter_choices(
@@ -183,18 +210,22 @@ def organization_filter_choices(
     assignments = normalize_organization(names.get("organization"))[source]
     id_column = loaded.mapping.get(source + "_id")
     name_column = loaded.mapping.get(source + "_name")
+    line_id_column = loaded.mapping.get("line_id")
     line_name_column = loaded.mapping.get("line_name")
     factories, teams = set(), set()
     resolved = {}
     for record in loaded.frame.to_dict("records"):
         code = code_key(record.get(id_column)) or code_key(record.get(name_column))
+        line_code = code_key(record.get(line_id_column))
         raw_line_name = clean_text(record.get(line_name_column))
-        identity = (code, raw_line_name)
+        identity = (code, line_code, raw_line_name)
         if identity not in resolved:
-            resolved[identity] = _organization_values(code, raw_line_name, assignments)
+            resolved[identity] = _organization_values(code, line_code, raw_line_name, assignments)
         organization = resolved[identity]
+        if not organization["factory"]:
+            continue
         factories.add(organization["factory"])
-        if factory is None or organization["factory"] == factory:
+        if organization["team"] and (factory is None or organization["factory"] == factory):
             teams.add(organization["team"])
     return {"factories": sorted(factories), "teams": sorted(teams)}
 
@@ -202,26 +233,31 @@ def organization_filter_choices(
 def organization_catalog(
     loaded: LoadedData | None, source: str = "line"
 ) -> dict[str, dict[str, str]]:
-    """Offer an automatic factory preview only when a code has one parsed factory."""
+    """Preview each organization default when the source data gives one value for a code."""
     if loaded is None:
         return {}
     if source not in ("line", "equipment"):
         raise UserError("공장/팀 설정 기준은 line 또는 equipment여야 합니다.")
     id_column = loaded.mapping.get(source + "_id")
     name_column = loaded.mapping.get(source + "_name")
+    line_id_column = loaded.mapping.get("line_id")
     line_name_column = loaded.mapping.get("line_name")
-    factories = {}
+    organizations: dict[str, dict[str, set[str]]] = {}
     for record in loaded.frame.to_dict("records"):
         code = code_key(record.get(id_column)) or code_key(record.get(name_column))
         if not code:
             continue
-        candidates = factories.setdefault(code, set())
-        factory = extract_factory(record.get(line_name_column))
-        if factory:
-            candidates.add(factory)
+        candidates = organizations.setdefault(code, {"factory": set(), "team": set()})
+        defaults = _default_organization(record.get(line_id_column), record.get(line_name_column))
+        for field, value in defaults.items():
+            if value:
+                candidates[field].add(value)
     return {
-        code: {"factory": next(iter(values)) if len(values) == 1 else "", "team": ""}
-        for code, values in sorted(factories.items())
+        code: {
+            field: next(iter(values)) if len(values) == 1 else ""
+            for field, values in candidates.items()
+        }
+        for code, candidates in sorted(organizations.items())
     }
 
 
@@ -286,6 +322,35 @@ def resolve_name(code: Any, raw_name: Any, mapping: dict[str, str]) -> tuple[str
     if not key and code_key(raw_name) in mapping:
         return mapping[code_key(raw_name)], True
     return fallback, False
+
+
+def resolve_line_names(loaded: LoadedData, mapping: dict[str, str]) -> dict[str, str]:
+    """Choose one original name per line code and keep the display names unique."""
+    id_column = loaded.mapping.get("line_id")
+    name_column = loaded.mapping.get("line_name")
+    columns = [column for column in dict.fromkeys((id_column, name_column)) if column in loaded.frame.columns]
+    originals: dict[str, str] = {}
+    for record in loaded.frame[columns].to_dict("records"):
+        name = clean_text(record.get(name_column))
+        key = code_key(record.get(id_column)) or code_key(name)
+        if key and not originals.get(key):
+            originals[key] = name
+
+    names = {key: mapping.get(key) or original or key for key, original in originals.items()}
+    counts = Counter(code_key(name) for name in names.values())
+    used = set(counts)
+    for key, name in names.items():
+        if key in mapping or counts[code_key(name)] == 1:
+            continue
+        label = f"{name} ({key})"
+        candidate = label
+        number = 2
+        while code_key(candidate) in used:
+            candidate = f"{label} ({number})"
+            number += 1
+        names[key] = candidate
+        used.add(code_key(candidate))
+    return names
 
 
 def equipment_catalog(loaded: LoadedData | None, source: str = "equipment") -> list[dict[str, str]]:

@@ -21,7 +21,8 @@ class ReportNames:
         self.mapping = {code_key(k): v for k, v in mapping.items() if k and v}
         # Preserve a display name that itself contains another code as a token.
         # Replacing twice must not turn a previously projected name into a new name.
-        self.protected = set(self.mapping.values()) | set(protected)
+        self.protected = set(self.mapping.values())
+        self.protected.update(value for value in protected if isinstance(value, str) and value)
         codes = sorted(self.mapping, key=len, reverse=True)
         if codes:
             protected = sorted(self.protected, key=len, reverse=True)
@@ -112,7 +113,8 @@ class ReportNames:
 def report_result(result: AnalysisResult) -> AnalysisResult:
     """Return a presentation snapshot, not a change to the analysis/source data."""
     names = ReportNames(
-        active_name_mapping(result.loaded, result.config_snapshot.get("equipment_names", {}))
+        active_name_mapping(result.loaded, result.config_snapshot.get("equipment_names", {})),
+        protected=result.all_records.get("report_equipment", ()),
     )
     preserve = (
         ("equipment",) if result.options.equipment_basis in ("group", "factory", "team") else ()

@@ -13,6 +13,7 @@ if exist "%WEB_PYTHON%" (
 if not exist "%WEB_PYTHON%" goto setup
 "%WEB_PYTHON%" -c "import sys" >nul 2>nul
 if errorlevel 1 goto setup
+if not exist "%WEB_DIR%\frontend\node_modules\next\dist\bin\next" goto setup
 "%WEB_PYTHON%" "%WEB_DIR%\run.py" --open %*
 set "WEB_EXIT=%ERRORLEVEL%"
 if not "%WEB_EXIT%"=="0" (
@@ -22,7 +23,11 @@ if not "%WEB_EXIT%"=="0" (
 exit /b %WEB_EXIT%
 
 :setup
-echo Python is missing or points to another PC.
-echo Extract the portable ZIP or set up Python on this PC using README.md.
+echo The web application needs setup on this PC.
+if exist "%WEB_DIR%\setup-windows.bat" (
+    echo Run setup-windows.bat in the project folder, then open this launcher again.
+) else (
+    echo Extract the entire portable ZIP and run the launcher from the extracted folder.
+)
 pause
 exit /b 1

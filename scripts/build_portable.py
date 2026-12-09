@@ -97,6 +97,7 @@ def main() -> None:
             "README.md",
             "THIRD_PARTY_NOTICES.md",
             "설비 고장 분석기 실행.bat",
+            "설비 고장 분석기 web 사용가이드.pdf",
         ):
             shutil.copy2(ROOT / name, root)
         bundle_frontend(root / "frontend")
@@ -104,6 +105,7 @@ def main() -> None:
         (root / "실행 안내.txt").write_text(
             "ZIP 전체를 압축 해제한 뒤 ‘설비 고장 분석기 실행.bat’를 엽니다.\n"
             "Excel 파일을 실행 창에 끌어놓거나 파일 선택 버튼으로 엽니다.\n"
+            "화면 사용법은 ‘설비 고장 분석기 web 사용가이드.pdf’를 참고하세요.\n"
             "Windows 64비트용입니다. Python과 Node.js가 포함되어 있습니다.\n",
             encoding="utf-8-sig",
         )

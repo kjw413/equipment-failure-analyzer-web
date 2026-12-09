@@ -303,10 +303,10 @@ ul.notice { display: block; padding-left: 30px; }
 .donut-wall { filter: brightness(.64); }
 .donut-wall.inner { filter: brightness(.72); }
 .donut-surface { stroke: #fff; stroke-width: 1.25; stroke-linejoin: round; }
-.donut-segment:hover .donut-surface { filter: brightness(1.13); }
-.donut-segment:focus-visible { outline: none; }
-.donut-segment:focus-visible .donut-surface, .donut-segment[aria-pressed="true"] .donut-surface {
-  stroke: var(--accent-strong);
+.donut-segment:hover .donut-surface, .donut-segment[aria-pressed="true"] .donut-surface { filter: brightness(1.13); }
+.donut-segment:focus { outline: none; }
+.donut-segment:focus-visible .donut-surface {
+  stroke: var(--focus);
   stroke-width: 2.4;
 }
 .donut-center { pointer-events: none; font-variant-numeric: tabular-nums; }

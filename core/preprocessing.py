@@ -206,7 +206,10 @@ def standardize(
     name_settings = normalize_name_settings(config.get("equipment_names", {"schema_version": 1}))
     name_source = effective_name_source(loaded, name_settings)
     name_mapping = active_name_mapping(loaded, name_settings)
-    line_names = resolve_line_names(loaded, name_mapping) if name_source == "line" else {}
+    line_names = resolve_line_names(loaded, {})
+    report_line_names = (
+        resolve_line_names(loaded, name_mapping) if name_source == "line" and name_mapping else line_names
+    )
     classifier = FaultClassifier(
         config["rules"],
         settings.get("classifier"),
@@ -271,13 +274,11 @@ def standardize(
         delta = supplied - elapsed if supplied is not None and elapsed is not None else None
         if delta is not None and abs(delta) > float(settings["duration_tolerance_minutes"]):
             issues.append(K["time_diff"])
-        line = normalized_name(get("line_name") or get("line_id"), {})
-        # NaN is truthy: fall back explicitly rather than relying on Python's 'or'.
-        if line == K["missing"]:
-            line = normalized_name(get("line_id"), {})
         registered = normalized_name(get("equipment_name"), config["equipment_aliases"])
         line_code = text(get("line_id"))
         raw_line_name = text(get("line_name"))
+        line_key = code_key(line_code or raw_line_name)
+        line = line_names.get(line_key, K["missing"])
         raw_equipment_name = text(get("equipment_name"))
         equipment_code = text(get("equipment_id"))
         organization_code = (
@@ -286,8 +287,8 @@ def standardize(
             else equipment_code or raw_equipment_name
         )
         if name_source == "line":
-            key = code_key(organization_code)
-            report_equipment, name_mapped = line_names.get(key, K["missing"]), key in name_mapping
+            report_equipment = report_line_names.get(line_key, K["missing"])
+            name_mapped = line_key in name_mapping
         else:
             report_equipment, name_mapped = resolve_name(equipment_code, raw_equipment_name, name_mapping)
         equipment_group = resolve_group(report_equipment, name_settings["grouping"])
